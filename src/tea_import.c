@@ -31,6 +31,12 @@
 #define TEA_PATH_LIB "lib"
 #define TEA_PATH_PACKAGE "package"
 #define TEA_PATH_SCRIPT "script"
+#elif TEA_TARGET_BROWSER
+#define DIR_SEP '/'
+
+#define TEA_PATH_LIB "lib"
+#define TEA_PATH_PACKAGE "package"
+#define TEA_PATH_SCRIPT "script"
 #else
 #define DIR_SEP '/'
 

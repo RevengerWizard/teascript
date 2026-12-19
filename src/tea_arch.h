@@ -17,6 +17,7 @@
 #define TEA_ARCH_X64 2
 #define TEA_ARCH_ARM 3
 #define TEA_ARCH_ARM64 4
+#define TEA_ARCH_WASM 5
 
 /* Target OS */
 #define TEA_OS_OTHER 0
@@ -25,6 +26,7 @@
 #define TEA_OS_MACOSX 3
 #define TEA_OS_BSD 4
 #define TEA_OS_POSIX 5
+#define TEA_OS_BROWSER -1
 
 /* -- Target detection ---------------------------------------------------- */
 
@@ -40,7 +42,7 @@
 #elif defined(__aarch64__)
 #define TEA_TARGET   TEA_ARCH_ARM64
 #elif defined(__wasm__)
-
+#define TEA_TARGET   TEA_ARCH_WASM
 #else
 #error "No support for this architecture (yet)"
 #endif
@@ -60,6 +62,8 @@
        defined(__NetBSD__) || defined(__OpenBSD__) || \
        defined(__DragonFly__)) && !defined(__ORBIS__)
 #define TEA_OS       TEA_OS_BSD
+#elif defined(__wasm__)
+#define TEA_OS       TEA_OS_BROWSER
 #else
 #define TEA_OS       TEA_OS_OTHER
 #endif
@@ -77,7 +81,7 @@
 #define TEA_OS_NAME  "bsd"
 #elif TEA_OS == TEA_OS_POSIX
 #define TEA_OS_NAME  "posix"
-#elif defined(__wasm__)
+#elif TEA_OS == TEA_OS_BROWSER
 #define TEA_OS_NAME  "browser"
 #else
 #define TEA_OS_NAME  "other"
@@ -89,6 +93,7 @@
 #define TEA_TARGET_BSD      (TEA_OS == TEA_OS_BSD)
 #define TEA_TARGET_POSIX    (TEA_OS > TEA_OS_WINDOWS)
 #define TEA_TARGET_DLOPEN   TEA_TARGET_POSIX
+#define TEA_TARGET_BROWSER  (TEA_OS == TEA_OS_BROWSER)
 
 /* -- Arch-specific settings ---------------------------------------------- */
 
@@ -122,7 +127,7 @@
 #define TEA_ARCH_ENDIAN TEA_ENDIAN_LE
 #endif
 
-#elif defined(__wasm__)
+#elif TEA_TARGET == TEA_ARCH_WASM
 #define TEA_ARCH_NAME "wasm"
 #else
 #error "No target architecture defined"
