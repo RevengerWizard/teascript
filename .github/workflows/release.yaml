@@ -79,17 +79,17 @@ jobs:
       - name: libffi (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libffi-dev
-          # libffi-dev ships the static archive and headers; locate both
-          A=$(dpkg -L libffi-dev | grep -E '/libffi\.a$' | head -n1 || true)
-          H=$(dpkg -L libffi-dev | grep -E '/ffi\.h$' | head -n1 || true)
-          [ -n "$A" ] || { echo "::error::libffi.a not found in libffi-dev"; exit 1; }
-          [ -n "$H" ] || { echo "::error::ffi.h not found in libffi-dev"; exit 1; }
-          # ffitarget.h can live in a multiarch dir next to or apart from ffi.h
-          T=$(dpkg -L libffi-dev | grep -E '/ffitarget\.h$' | head -n1 || true)
-          echo "FFI_CFLAGS=-I$(dirname "$H") -I$(dirname "$T")" >> "$GITHUB_ENV"
-          echo "FFI_LIBS=$A" >> "$GITHUB_ENV"
+          V=3.5.2
+          P=$RUNNER_TEMP/libffi
+          curl -fsSL "https://github.com/libffi/libffi/releases/download/v$V/libffi-$V.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/libffi-$V"
+          ./configure --prefix="$P" --libdir="$P/lib" \
+            --disable-shared --enable-static --with-pic \
+            --disable-multi-os-directory --disable-docs
+          make -j"$(nproc)"
+          make install
+          echo "FFI_CFLAGS=-I$P/include" >> "$GITHUB_ENV"
+          echo "FFI_LIBS=$P/lib/libffi.a" >> "$GITHUB_ENV"
 
       - name: libffi (macOS)
         if: runner.os == 'macOS'
