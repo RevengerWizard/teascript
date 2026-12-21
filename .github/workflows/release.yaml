@@ -1,82 +1,294 @@
-name: Release Artifacts
+name: Release
 
 on:
-  workflow_dispatch:
+  push:
+    tags: ['v*']
+  workflow_dispatch:    # dry run: builds and uploads artifacts only, no release
+
+env:
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64, ext: zip,    shell: 'msys2 {0}' }
+          - { os: ubuntu-24.04,   name: linux-x64,   ext: tar.gz, shell: bash }
+          - { os: macos-15,       name: macos-arm64, ext: tar.gz, shell: bash }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
 
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Set up Windows SDK and linker
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Build with Clang
+      # Keep LF endings on Windows, the scripts below parse text files
+      - name: Disable CRLF conversion
+        run: git config --global core.autocrlf false
         shell: bash
-        run: |
-          clang --version
-          make -C src clean tea00.dll CC=clang OS=Windows_NT TARGET_SYS=Windows TARGET_XLIBS= CFLAGS=-Wno-deprecated-declarations 'TARGET_XSHLDFLAGS=-shared -Wl,/implib:tea00.lib'
-          make -C src tea.exe CC=clang OS=Windows_NT TARGET_SYS=Windows TARGET_XLIBS= TARGET_O=tea00.lib CFLAGS=-Wno-deprecated-declarations 'TARGET_XSHLDFLAGS=-shared -Wl,/implib:tea00.lib'
 
-      - name: Upload Windows artifacts
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up MSYS2 UCRT64
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            git
+            zip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-libffi
+
+      # ---------------------------------------------------------------- core
+
+      - name: Build core
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            make -C src clean all CC=gcc
+            # The runtime name (tea00, tea01, ...) is whatever the build produced
+            DLL=$(cd src && ls tea[0-9]*.dll 2>/dev/null | head -n1 || true)
+            [ -n "$DLL" ] || { echo "::error::No tea<NN>.dll produced"; ls src; exit 1; }
+            LIBNAME=${DLL%.dll}
+          elif [ "$RUNNER_OS" = macOS ]; then
+            make -C src clean all CC=clang CFLAGS=-Wno-deprecated-declarations \
+              TARGET_SYS=Darwin MACOSX_DEPLOYMENT_TARGET=11.0
+            LIBNAME=
+          else
+            make -C src clean all CC=clang CFLAGS=-Wno-deprecated-declarations
+            LIBNAME=tea
+          fi
+          echo "TEA_LIBNAME=$LIBNAME" >> "$GITHUB_ENV"
+          echo "Runtime name: '$LIBNAME'"
+
+      # ------------------------------------------------------------- libffi
+
+      - name: Static libffi (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          # The mingw libffi package ships libffi.a next to the import library
+          A=/ucrt64/lib/libffi.a
+          [ -f "$A" ] || { echo "::error::$A missing"; exit 1; }
+          echo "FFI_CFLAGS=-I$(cygpath -m /ucrt64/include) -DFFI_STATIC_BUILD" >> "$GITHUB_ENV"
+          echo "FFI_LIBS=$(cygpath -m "$A")" >> "$GITHUB_ENV"
+
+      - name: libffi (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev
+          # libffi-dev ships the static archive and headers; locate both
+          A=$(dpkg -L libffi-dev | grep -E '/libffi\.a$' | head -n1 || true)
+          H=$(dpkg -L libffi-dev | grep -E '/ffi\.h$' | head -n1 || true)
+          [ -n "$A" ] || { echo "::error::libffi.a not found in libffi-dev"; exit 1; }
+          [ -n "$H" ] || { echo "::error::ffi.h not found in libffi-dev"; exit 1; }
+          # ffitarget.h can live in a multiarch dir next to or apart from ffi.h
+          T=$(dpkg -L libffi-dev | grep -E '/ffitarget\.h$' | head -n1 || true)
+          echo "FFI_CFLAGS=-I$(dirname "$H") -I$(dirname "$T")" >> "$GITHUB_ENV"
+          echo "FFI_LIBS=$A" >> "$GITHUB_ENV"
+
+      - name: libffi (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install libffi
+          P=$(brew --prefix libffi)
+          [ -f "$P/lib/libffi.a" ] || { echo "::error::libffi.a not found in $P/lib"; exit 1; }
+          echo "FFI_CFLAGS=-I$P/include" >> "$GITHUB_ENV"
+          echo "FFI_LIBS=$P/lib/libffi.a" >> "$GITHUB_ENV"
+
+      # ------------------------------------------------------ bundled modules
+
+      # One clean "name repo ref subdir" line per module: no CRs, comments or blanks
+      - name: Read module manifest
+        run: |
+          sed -e 's/\r$//' -e 's/#.*//' release/modules.txt | awk 'NF' > modules.list
+          cat modules.list
+
+      - name: Build bundled modules
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0'    # ignored outside macOS
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then CCNAME=gcc; else CCNAME=clang; fi
+          mkdir -p src/lib mods
+          while read -r name repo ref sub _; do
+            echo "::group::$name ($repo@$ref)"
+            git clone --depth 1 --branch "$ref" "https://github.com/$repo" "mods/$name" 2>/dev/null \
+              || { git clone "https://github.com/$repo" "mods/$name" && git -C "mods/$name" checkout "$ref"; }
+            make -C "mods/$name/${sub:-.}" \
+              CC="$CCNAME" \
+              TEA_SRC="$PWD/src" \
+              TEA_INC="$PWD/src" \
+              TEA_LIBDIR="$PWD/src" \
+              TEA_LIBNAME="$TEA_LIBNAME" \
+              TEA_DESTDIR="$PWD/src/lib" \
+              FFI_CFLAGS="$FFI_CFLAGS" \
+              FFI_LIBS="$FFI_LIBS" \
+              all install
+            echo "::endgroup::"
+          done < modules.list
+          ls -l src/lib
+
+      - name: Check dependencies
+        run: |
+          fail=0
+          files="src/lib/*"
+          [ "$RUNNER_OS" = Windows ] && files="$files src/tea.exe src/${TEA_LIBNAME}.dll"
+          for f in $files; do
+            case "$RUNNER_OS" in
+              Linux)   deps=$(ldd "$f" 2>&1) ;;
+              macOS)   deps=$(otool -L "$f" 2>&1) ;;
+              Windows) deps=$(objdump -p "$f" | grep 'DLL Name') ;;
+            esac
+            echo "--- $f"; echo "$deps"
+            # libffi must be static; on Windows no mingw runtime DLLs either
+            if [ "$RUNNER_OS" = Windows ]; then
+              pat='libffi|libgcc|libwinpthread|msys-'
+            else
+              pat='libffi'
+            fi
+            if echo "$deps" | grep -Eqi "$pat"; then
+              echo "::error::$f has an unexpected dynamic dependency"
+              fail=1
+            fi
+          done
+          exit $fail
+
+      # -------------------------------------------------------------- staging
+
+      - name: Stage (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          S=stage/teascript-${VERSION}-${{ matrix.name }}
+          mkdir -p "$S/lib" "$S/script" "$S/package"
+          cp src/tea.exe "$S/"
+          cp "src/${TEA_LIBNAME}.dll" "$S/"
+          cp -r src/lib/. "$S/lib/"
+          if [ -d src/script ]; then cp -r src/script/. "$S/script/"; fi
+          echo "STAGE=$S" >> "$GITHUB_ENV"
+
+      - name: Stage (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          S=stage/teascript-${VERSION}-${{ matrix.name }}
+          T=$S/lib/teascript
+          mkdir -p "$S/bin" "$T/lib" "$T/script" "$T/package"
+          cp src/tea "$S/bin/"
+          cp src/libtea.* "$S/lib/"
+          cp -r src/lib/. "$T/lib/"
+          if [ -d src/script ]; then cp -r src/script/. "$T/script/"; fi
+          cp release/Makefile.install "$S/Makefile"
+          echo "STAGE=$S" >> "$GITHUB_ENV"
+
+      # ----------------------------------------------------------- smoke test
+
+      - name: Generate smoke test
+        run: |
+          {
+            while read -r name _; do
+              echo "import $name"
+            done < modules.list
+            echo 'print("ok")'
+          } > smoke.tea
+          cat smoke.tea
+
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cp smoke.tea "$STAGE/"
+          cd "$STAGE"
+          ./tea.exe smoke.tea
+          rm smoke.tea
+
+      - name: Smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # tea_import expects /usr/lib/teascript, so test through a real install
+          sudo make -C "$STAGE" install PREFIX=/usr
+          sudo ldconfig
+          tea smoke.tea
+          sudo make -C "$STAGE" uninstall PREFIX=/usr
+
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          # /usr is read-only on macOS, so only check the interpreter starts
+          echo 'print("ok")' > hello.tea
+          DYLD_LIBRARY_PATH="$STAGE/lib" "$STAGE/bin/tea" hello.tea
+
+      # ------------------------------------------------------------ packaging
+
+      # - name: Build .deb
+      #   if: runner.os == 'Linux'
+      #   run: |
+      #     if [ "$VERSION" = dev ]; then V=0.0.0~dev; else V=${VERSION#v}; fi
+      #     D=deb/teascript_${V}_amd64
+      #     mkdir -p "$D/DEBIAN" "$D/usr"
+      #     cp -a "$STAGE/bin" "$STAGE/lib" "$D/usr/"
+      #     cat > "$D/DEBIAN/control" <<EOF
+      #     Package: teascript
+      #     Version: $V
+      #     Architecture: amd64
+      #     Maintainer: Valentin <you@example.com>
+      #     Depends: libc6
+      #     Description: Teascript programming language
+      #     EOF
+      #     printf '#!/bin/sh\nldconfig\n' > "$D/DEBIAN/postinst"
+      #     printf '#!/bin/sh\nldconfig\n' > "$D/DEBIAN/postrm"
+      #     chmod 755 "$D/DEBIAN/postinst" "$D/DEBIAN/postrm"
+      #     mkdir -p dist
+      #     dpkg-deb --root-owner-group --build "$D" "dist/teascript_${V}_amd64.deb"
+      #     cp "dist/teascript_${V}_amd64.deb" dist/teascript-linux-x64.deb
+
+      - name: Package archive
+        run: |
+          mkdir -p dist
+          F=teascript-${VERSION}-${{ matrix.name }}
+          A=$PWD/dist/teascript-${{ matrix.name }}.${{ matrix.ext }}
+          cd stage
+          if [ "${{ matrix.ext }}" = zip ]; then
+            zip -qr "$A" "$F"
+          else
+            tar -czf "$A" "$F"
+          fi
+
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: teascript-windows-x64
-          path: |
-            src/tea.exe
-            src/tea00.dll
-            src/script/
+          name: teascript-${{ matrix.name }}
+          path: dist/*
           if-no-files-found: error
 
-  build-linux:
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: write
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Build with Clang
-        run: make -C src clean all CC=clang CFLAGS=-Wno-deprecated-declarations
-
-      - name: Package Linux artifact
-        run: |
-          mkdir -p teascript-linux-x64/script
-          cp src/tea teascript-linux-x64/
-          cp src/libtea.so teascript-linux-x64/
-          cp src/script/* teascript-linux-x64/script/
-          tar -czf teascript-linux-x64.tar.gz teascript-linux-x64
-
-      - name: Upload Linux artifact
-        uses: actions/upload-artifact@v4
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
         with:
-          name: teascript-linux-x64
-          path: teascript-linux-x64.tar.gz
-          if-no-files-found: error
+          path: dist
+          merge-multiple: true
 
-  build-macos:
-    runs-on: macos-14
-
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Build with Clang
-        run: make -C src clean all CC=clang CFLAGS=-Wno-deprecated-declarations TARGET_SYS=Darwin MACOSX_DEPLOYMENT_TARGET=11.0
-
-      - name: Package macOS artifact
+      - name: Checksums
         run: |
-          mkdir -p teascript-macos-arm64/script
-          cp src/tea teascript-macos-arm64/
-          cp src/libtea.* teascript-macos-arm64/
-          cp src/script/* teascript-macos-arm64/script/
-          tar -czf teascript-macos-arm64.tar.gz teascript-macos-arm64
+          cd dist
+          sha256sum * > SHA256SUMS
+          ls -l
 
-      - name: Upload macOS artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: teascript-macos-arm64
-          path: teascript-macos-arm64.tar.gz
-          if-no-files-found: error
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --draft --title "Teascript $GITHUB_REF_NAME" --notes ""
+          fi
