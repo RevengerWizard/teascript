@@ -180,7 +180,7 @@ jobs:
           cp src/libtea.* "$S/lib/"
           cp -r src/lib/. "$T/lib/"
           if [ -d src/script ]; then cp -r src/script/. "$T/script/"; fi
-          cp release/Makefile.install "$S/Makefile"
+          # cp release/Makefile.install "$S/Makefile"
           echo "STAGE=$S" >> "$GITHUB_ENV"
 
       # ----------------------------------------------------------- smoke test
