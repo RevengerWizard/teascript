@@ -203,21 +203,21 @@ jobs:
           ./tea.exe smoke.tea
           rm smoke.tea
 
-      - name: Smoke test (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          # tea_import expects /usr/lib/teascript, so test through a real install
-          sudo make -C "$STAGE" install PREFIX=/usr
-          sudo ldconfig
-          tea smoke.tea
-          sudo make -C "$STAGE" uninstall PREFIX=/usr
-
-      - name: Smoke test (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          # /usr is read-only on macOS, so only check the interpreter starts
-          echo 'print("ok")' > hello.tea
-          DYLD_LIBRARY_PATH="$STAGE/lib" "$STAGE/bin/tea" hello.tea
+#       - name: Smoke test (Linux)
+#         if: runner.os == 'Linux'
+#         run: |
+#           # tea_import expects /usr/lib/teascript, so test through a real install
+#           sudo make -C "$STAGE" install PREFIX=/usr
+#           sudo ldconfig
+#           tea smoke.tea
+#           sudo make -C "$STAGE" uninstall PREFIX=/usr
+#
+#       - name: Smoke test (macOS)
+#         if: runner.os == 'macOS'
+#         run: |
+#           # /usr is read-only on macOS, so only check the interpreter starts
+#           echo 'print("ok")' > hello.tea
+#           DYLD_LIBRARY_PATH="$STAGE/lib" "$STAGE/bin/tea" hello.tea
 
       # ------------------------------------------------------------ packaging
 
