@@ -7,7 +7,7 @@
 #define _TEACONF_H
 
 /* Linkage of public API functions */
-#if defined(TEA_BUILD_AS_DLL)
+#if defined(TEA_BUILD_AS_DLL) && defined(_WIN32)
 #if defined(TEA_CORE) || defined(TEA_LIB)
 #define TEA_API __declspec(dllexport)
 #else
