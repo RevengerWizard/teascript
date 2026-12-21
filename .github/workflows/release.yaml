@@ -105,7 +105,7 @@ jobs:
       # One clean "name repo ref subdir" line per module: no CRs, comments or blanks
       - name: Read module manifest
         run: |
-          sed -e 's/\r$//' -e 's/#.*//' release/modules.txt | awk 'NF' > modules.list
+          sed -e 's/\r$//' -e 's/#.*//' modules.txt | awk 'NF' > modules.list
           cat modules.list
 
       - name: Build bundled modules
