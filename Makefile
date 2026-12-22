@@ -37,8 +37,6 @@ INSTALL_LMODD = $(INSTALL_SHARE)/tea
 INSTALL_LMOD = $(INSTALL_LMODD)/$(ABIVER)
 INSTALL_CMODD = $(INSTALL_LIB)/tea
 INSTALL_CMOD = $(INSTALL_CMODD)/$(ABIVER)
-INSTALL_MAN = $(INSTALL_SHARE)/man/man1
-INSTALL_PKGCONFIG = $(INSTALL_LIB)/pkgconfig
 
 INSTALL_TNAME = tea-$(VERSION)
 INSTALL_TSYMNAME = tea
@@ -49,7 +47,6 @@ INSTALL_SONAME = libtea-$(ABIVER).so.$(VERSION)
 INSTALL_DYLIBSHORT1 = libtea-$(ABIVER).dylib
 INSTALL_DYLIBSHORT2 = libtea-$(ABIVER).$(MAJVER).dylib
 INSTALL_DYLIBNAME = libtea-$(ABIVER).$(VERSION).dylib
-INSTALL_PCNAME = tea.pc
 
 INSTALL_STATIC = $(INSTALL_LIB)/$(INSTALL_ANAME)
 INSTALL_DYN = $(INSTALL_LIB)/$(INSTALL_SONAME)
@@ -57,10 +54,15 @@ INSTALL_SHORT1 = $(INSTALL_LIB)/$(INSTALL_SOSHORT1)
 INSTALL_SHORT2 = $(INSTALL_LIB)/$(INSTALL_SOSHORT2)
 INSTALL_T = $(INSTALL_BIN)/$(INSTALL_TNAME)
 INSTALL_TSYM = $(INSTALL_BIN)/$(INSTALL_TSYMNAME)
-INSTALL_PC = $(INSTALL_PKGCONFIG)/$(INSTALL_PCNAME)
 
-INSTALL_DIRS = $(INSTALL_BIN) $(INSTALL_LIB) $(INSTALL_INC) $(INSTALL_MAN) \
-	$(INSTALL_PKGCONFIG) $(INSTALL_LMOD) $(INSTALL_CMOD)
+# Where tea_import looks for bundled modules (/usr/lib/teascript with PREFIX=/usr)
+INSTALL_TEADIR = $(DPREFIX)/lib/teascript
+INSTALL_TLIB = $(INSTALL_TEADIR)/lib
+INSTALL_TSCRIPT = $(INSTALL_TEADIR)/script
+INSTALL_TPACKAGE = $(INSTALL_TEADIR)/package
+
+INSTALL_DIRS = $(INSTALL_TLIB) $(INSTALL_TSCRIPT) $(INSTALL_TPACKAGE) $(INSTALL_BIN) $(INSTALL_LIB) $(INSTALL_INC) \
+	$(INSTALL_LMOD) $(INSTALL_CMOD)
 UNINSTALL_DIRS = $(INSTALL_INC) \
 	$(INSTALL_LMOD) $(INSTALL_LMODD) $(INSTALL_CMOD) $(INSTALL_CMODD)
 
@@ -72,18 +74,9 @@ INSTALL_X = install -m 0755
 INSTALL_F = install -m 0644
 UNINSTALL = $(RM)
 LDCONFIG = ldconfig -n 2>/dev/null
-SED_PC = sed -e "s|^prefix=.*|prefix=$(PREFIX)|" \
-		-e "s|^multilib=.*|multilib=$(MULTILIB)|" \
-		-e "s|^relver=.*|relver=$(RELVER)|"
-ifneq ($(INSTALL_DEFINC),$(INSTALL_INC))
-	SED_PC += -e "s|^includedir=.*|includedir=$(INSTALL_INC)|"
-endif
-
 FILE_T = tea
 FILE_A = libtea.a
 FILE_SO = libtea.so
-FILE_MAN = tea.1
-FILE_PC = tea.pc
 FILES_INC = tea.h tealib.h teaconf.h tea.hpp
 
 ifeq (,$(findstring Windows,$(OS)))
@@ -122,22 +115,21 @@ install: $(INSTALL_DEP)
 		( $(LDCONFIG) $(INSTALL_LIB) || : ) && \
 		$(SYMLINK) $(INSTALL_SONAME) $(INSTALL_SHORT1) && \
 		$(SYMLINK) $(INSTALL_SONAME) $(INSTALL_SHORT2) || :
-	cd etc && $(INSTALL_F) $(FILE_MAN) $(INSTALL_MAN)
-	cd etc && $(SED_PC) $(FILE_PC) > $(FILE_PC).tmp && \
-		$(INSTALL_F) $(FILE_PC).tmp $(INSTALL_PC) && \
-		$(RM) $(FILE_PC).tmp
 	cd src && $(INSTALL_F) $(FILES_INC) $(INSTALL_INC)
+	if [ -d src/lib ]; then cp -R src/lib/. $(INSTALL_TLIB)/; fi
+	if [ -d src/script ]; then cp -R src/script/. $(INSTALL_TSCRIPT)/; fi
 	$(SYMLINK) $(INSTALL_TNAME) $(INSTALL_TSYM)
 	@echo "==== Successfully installed Teascript to $(PREFIX) ===="
 
 uninstall:
 	@echo "==== Uninstalling Teascript from $(PREFIX) ===="
-	$(UNINSTALL) $(INSTALL_TSYM) $(INSTALL_T) $(INSTALL_STATIC) $(INSTALL_DYN) $(INSTALL_SHORT1) $(INSTALL_SHORT2) $(INSTALL_MAN)/$(FILE_MAN) $(INSTALL_PC)
+	$(UNINSTALL) $(INSTALL_TSYM) $(INSTALL_T) $(INSTALL_STATIC) $(INSTALL_DYN) $(INSTALL_SHORT1) $(INSTALL_SHORT2)
 	for file in $(FILES_INC); do \
 		$(UNINSTALL) $(INSTALL_INC)/$$file; \
 		done
 	$(LDCONFIG) $(INSTALL_LIB)
-	$(RMDIR) $(UNINSTALL_DIRS) || :
+	$(RM) -r $(INSTALL_TLIB) $(INSTALL_TSCRIPT)
+	$(RMDIR) $(INSTALL_TPACKAGE) $(INSTALL_TEADIR) $(UNINSTALL_DIRS) || :
 	@echo "==== Successfully uninstalled Teascript from $(PREFIX) ===="
 
 ##############################################################################

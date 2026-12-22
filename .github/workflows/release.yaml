@@ -76,18 +76,16 @@ jobs:
           echo "FFI_CFLAGS=-I$(cygpath -m /ucrt64/include) -DFFI_STATIC_BUILD" >> "$GITHUB_ENV"
           echo "FFI_LIBS=$(cygpath -m "$A")" >> "$GITHUB_ENV"
 
-      - name: libffi (Linux)
+      # Ubuntu's libffi.a is not PIC, so it cannot be linked into ffi.so
+      - name: Static libffi (Linux)
         if: runner.os == 'Linux'
         run: |
           V=3.5.2
-          P=$RUNNER_TEMP/libffi
           curl -fsSL "https://github.com/libffi/libffi/releases/download/v$V/libffi-$V.tar.gz" | tar -xz -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/libffi-$V"
-          ./configure --prefix="$P" --libdir="$P/lib" \
-            --disable-shared --enable-static --with-pic \
-            --disable-multi-os-directory --disable-docs
-          make -j"$(nproc)"
-          make install
+          P=$RUNNER_TEMP/ffi
+          ./configure --prefix="$P" --libdir="$P/lib" --disable-shared --enable-static --with-pic --disable-docs
+          make -j"$(nproc)" install
           echo "FFI_CFLAGS=-I$P/include" >> "$GITHUB_ENV"
           echo "FFI_LIBS=$P/lib/libffi.a" >> "$GITHUB_ENV"
 
@@ -203,21 +201,20 @@ jobs:
           ./tea.exe smoke.tea
           rm smoke.tea
 
-#       - name: Smoke test (Linux)
-#         if: runner.os == 'Linux'
-#         run: |
-#           # tea_import expects /usr/lib/teascript, so test through a real install
-#           sudo make -C "$STAGE" install PREFIX=/usr
-#           sudo ldconfig
-#           tea smoke.tea
-#           sudo make -C "$STAGE" uninstall PREFIX=/usr
-#
-#       - name: Smoke test (macOS)
-#         if: runner.os == 'macOS'
-#         run: |
-#           # /usr is read-only on macOS, so only check the interpreter starts
-#           echo 'print("ok")' > hello.tea
-#           DYLD_LIBRARY_PATH="$STAGE/lib" "$STAGE/bin/tea" hello.tea
+      - name: Smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # tea_import expects /usr/lib/teascript, so test through a real install
+          sudo make install PREFIX=/usr
+          sudo ldconfig
+          tea smoke.tea
+          sudo make uninstall PREFIX=/usr
+
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          echo 'print("ok")' > hello.tea
+          DYLD_LIBRARY_PATH="$STAGE/lib" "$STAGE/bin/tea" hello.tea
 
       # ------------------------------------------------------------ packaging
 
