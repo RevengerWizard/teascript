@@ -11,8 +11,8 @@
 ##############################################################################
 
 MAJVER = 0
-MINVER = 0
-ABIVER = 0.0
+MINVER = 1
+ABIVER = 0.1
 
 MMVERSION = $(MAJVER).$(MINVER)
 VERSION = $(MMVERSION)

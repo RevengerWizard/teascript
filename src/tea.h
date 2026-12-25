@@ -15,12 +15,12 @@
 #define TEA_REPOSITORY "https://github.com/RevengerWizard/teascript"
 
 #define TEA_VERSION_MAJOR 0
-#define TEA_VERSION_MINOR 0
+#define TEA_VERSION_MINOR 1
 #define TEA_VERSION_PATCH 0
 
 #define TEA_VERSION_NUMBER (TEA_VERSION_MAJOR * 10000 + TEA_VERSION_MINOR * 100 + TEA_VERSION_PATCH)
 
-#define TEA_VERSION "0.0.0"
+#define TEA_VERSION "0.1.0"
 
 /* Mark for precompiled code ('<esc>Tea') */
 #define TEA_SIGNATURE "\x1bTea"
