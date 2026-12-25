@@ -48,18 +48,22 @@ jobs:
 
       - name: Build core
         run: |
+          J=-j$(nproc 2>/dev/null || sysctl -n hw.ncpu)
           if [ "$RUNNER_OS" = Windows ]; then
-            make -C src clean all CC=gcc
+            make -C src clean CC=gcc
+            make -C src $J all CC=gcc
             # The runtime name (tea00, tea01, ...) is whatever the build produced
             DLL=$(cd src && ls tea[0-9]*.dll 2>/dev/null | head -n1 || true)
             [ -n "$DLL" ] || { echo "::error::No tea<NN>.dll produced"; ls src; exit 1; }
             LIBNAME=${DLL%.dll}
           elif [ "$RUNNER_OS" = macOS ]; then
-            make -C src clean all CC=clang CFLAGS=-Wno-deprecated-declarations \
-              TARGET_SYS=Darwin MACOSX_DEPLOYMENT_TARGET=11.0
+            ARGS="CC=clang CFLAGS=-Wno-deprecated-declarations TARGET_SYS=Darwin MACOSX_DEPLOYMENT_TARGET=11.0"
+            make -C src clean $ARGS
+            make -C src $J all $ARGS
             LIBNAME=
           else
-            make -C src clean all CC=clang CFLAGS=-Wno-deprecated-declarations
+            make -C src clean CC=clang
+            make -C src $J all CC=clang CFLAGS=-Wno-deprecated-declarations
             LIBNAME=tea
           fi
           echo "TEA_LIBNAME=$LIBNAME" >> "$GITHUB_ENV"
